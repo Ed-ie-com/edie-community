@@ -15,6 +15,7 @@ import {
   type SubmissionPatch,
   type SpaceRole,
   type CapacityLimit,
+  type OrganizationSubscriptionInput,
 } from "./edie-store-model";
 
 export { normalizeSessionCode, normalizeStudentName };
@@ -58,6 +59,7 @@ export type {
   OrganizationMember,
   OrganizationRole,
   OrganizationSubscription,
+  OrganizationSubscriptionInput,
   CapacityLimit,
   SpaceRole,
   SpaceWithRole,
@@ -153,6 +155,14 @@ export async function removeOrganizationMember(organizationId: string, userId: s
 
 export async function getOrganizationSubscription(organizationId: string) {
   return getStore().getOrganizationSubscription(organizationId);
+}
+
+export async function getOrganizationSubscriptionByProviderCustomer(providerCustomerId: string) {
+  return getStore().getOrganizationSubscriptionByProviderCustomer(providerCustomerId);
+}
+
+export async function upsertOrganizationSubscription(input: OrganizationSubscriptionInput) {
+  return getStore().upsertOrganizationSubscription(input);
 }
 
 export async function getTeacherSpace(code: string) {

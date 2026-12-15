@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("../edition", () => ({ edition: { extraHelpDirectories: () => [] } }));
 
-import { helpHeadingId, parseHelpArticle } from "./help-content";
+import { getAllHelpArticles, helpDirectories, helpHeadingId, parseHelpArticle } from "./help-content";
 
 describe("help content", () => {
   it("parses article metadata and searchable sections", () => {
@@ -47,5 +48,13 @@ Share the QR code.`,
     expect(helpHeadingId("Export, clear & archive a session")).toBe(
       "export-clear-archive-a-session",
     );
+  });
+
+  it("reads core articles and skips missing edition folders", () => {
+    expect(helpDirectories()).toEqual(["content/help"]);
+    const core = getAllHelpArticles(["content/help"]).map((article) => article.slug);
+    expect(core).toContain("run-your-first-session");
+    expect(getAllHelpArticles(["content/help", "content/missing-folder"]).map((article) => article.slug))
+      .toEqual(core);
   });
 });

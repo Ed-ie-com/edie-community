@@ -148,39 +148,14 @@ upload credentials server-only. Do not give them a `NEXT_PUBLIC_` prefix.
 Deploy the project, visit `/host`, and sign in. A teacher's personal
 organisation is created during onboarding, after they choose a username.
 
-### Community and Cloud quotas
+### Quotas
 
-Community deployments use the complete classroom product with unlimited
-application-level space and teacher-seat quotas. Operators still provide and
-pay for their own infrastructure and support. Set `EDIE_DEPLOYMENT_MODE` to
-`community`; no subscription or quota configuration is required.
+Community deployments use the complete classroom product with no
+application-level quotas on spaces, teacher seats or participants. Operators
+still provide and pay for their own infrastructure and support.
+`EDIE_DEPLOYMENT_MODE` can be left unset or set to `community`; no
+subscription or quota configuration is required.
 
-The Ed.ie-managed service sets `EDIE_DEPLOYMENT_MODE=cloud` and configures the
-Free and Pro quotas with `EDIE_CLOUD_FREE_CONCURRENT_PARTICIPANTS_LIMIT`,
-`EDIE_CLOUD_PRO_CONCURRENT_PARTICIPANTS_LIMIT`,
-`EDIE_CLOUD_FREE_OWNED_SPACES_LIMIT`,
-`EDIE_CLOUD_FREE_TEACHER_SEATS_LIMIT`,
-`EDIE_CLOUD_PRO_OWNED_SPACES_LIMIT`, and
-`EDIE_CLOUD_PRO_TEACHER_SEATS_LIMIT`. Each value is a non-negative integer or
-`unlimited`. Concurrent participant limits apply independently to each live
-session. Cloud deployments also require `REDIS_URL` for atomic participant
-admission. If Redis becomes unavailable at runtime, sessions fail open so an
-infrastructure problem does not interrupt a class. Cloud organisations without
-an active or trialling subscription row receive the Free quotas.
-
-Until billing synchronization is added, an operator can assign Pro with the
-database owner connection:
-
-```sql
-insert into edie_subscriptions (organization_id, plan_key, status)
-values ('ORGANIZATION_UUID', 'pro', 'active')
-on conflict (organization_id) do update
-set plan_key = excluded.plan_key, status = excluded.status, updated_at = now();
-```
-
-This changes hosted capacity only. Community, Free, and Pro contain the same
-application features; paid support is an operational service rather than an
-application permission.
 
 ## Optional integrations
 
@@ -284,3 +259,15 @@ browser bar. On-screen copy lives in `COPY` in `tools/demo/scenes.mjs`.
 
 Teachers must sign in, choose a username, and have a space membership. Owners can manage members;
 editors can run sessions and moderate responses. Students do not need accounts.
+
+## Contributing
+
+Contributions are welcome. You need to sign our Contributor Licence
+Agreement before we can accept one. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+Ed.ie Community is free software, licensed under the GNU Affero General
+Public License v3.0 only (`AGPL-3.0-only`). See [LICENSE](LICENSE). If you run
+a modified version as a network service, the AGPL requires you to offer its
+source code to that service's users.

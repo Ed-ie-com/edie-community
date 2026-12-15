@@ -275,3 +275,70 @@ describe("local session image embeds", () => {
     });
   });
 });
+
+describe("local subscription sync", () => {
+  const input = {
+    organizationId: "org-1",
+    providerCustomerId: "cus_123",
+    providerSubscriptionId: "sub_123",
+    providerPriceId: "price_monthly",
+    plan: "pro" as const,
+    status: "active" as const,
+    currentPeriodEnd: "2027-01-12T00:00:00.000Z",
+    cancelAtPeriodEnd: false,
+    providerEventAt: "2026-12-12T00:00:00.000Z",
+  };
+
+  it("stores, replaces and looks up subscription snapshots", async () => {
+    await expect(localStore.upsertOrganizationSubscription(input))
+      .resolves.toMatchObject({ status: "active" });
+    await localStore.upsertOrganizationSubscription({
+      ...input,
+      status: "past_due",
+      providerEventAt: "2026-12-13T00:00:00.000Z",
+    });
+    await expect(localStore.getOrganizationSubscription("org-1"))
+      .resolves.toMatchObject({ status: "past_due" });
+    await expect(localStore.getOrganizationSubscriptionByProviderCustomer("cus_123"))
+      .resolves.toMatchObject({ organizationId: "org-1" });
+  });
+
+  it("ignores events older than the stored snapshot", async () => {
+    await localStore.upsertOrganizationSubscription({
+      ...input,
+      status: "canceled",
+      providerEventAt: "2026-12-14T00:00:00.000Z",
+    });
+    await expect(localStore.upsertOrganizationSubscription(input)).resolves.toBeNull();
+    await expect(localStore.getOrganizationSubscription("org-1"))
+      .resolves.toMatchObject({ status: "canceled" });
+  });
+
+  it("replaces hand-assigned rows that have no event time", async () => {
+    memory.value = JSON.stringify({
+      subscriptions: [{
+        organizationId: "org-1",
+        providerCustomerId: null,
+        providerSubscriptionId: null,
+        plan: "pro",
+        status: "active",
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+    });
+    await expect(localStore.getOrganizationSubscription("org-1"))
+      .resolves.toMatchObject({ providerEventAt: null, providerPriceId: null });
+    await expect(localStore.upsertOrganizationSubscription(input))
+      .resolves.toMatchObject({ providerCustomerId: "cus_123" });
+  });
+
+  it("refuses a provider customer already linked to another organisation", async () => {
+    await localStore.upsertOrganizationSubscription(input);
+    await expect(localStore.upsertOrganizationSubscription({
+      ...input,
+      organizationId: "org-2",
+      providerSubscriptionId: "sub_456",
+    })).rejects.toThrow("already belongs to another organization");
+  });
+});

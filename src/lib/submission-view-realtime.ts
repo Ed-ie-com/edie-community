@@ -7,6 +7,9 @@ import { submissionViewInvalidationPayload } from "./submission-view-events";
 const CHANNEL_PREFIX = "edie:submission-view";
 const PRESENCE_KEY_PREFIX = "edie:session-presence";
 const PRESENCE_ACTIVE_WINDOW_MS = 25_000;
+// The whole presence set expires once nobody has checked in for a while, so
+// anonymous participant identifiers do not outlive the class in Redis.
+const PRESENCE_KEY_TTL_MS = PRESENCE_ACTIVE_WINDOW_MS * 4;
 const PUBLISH_CONNECT_TIMEOUT_MS = 2_000;
 const PUBLISH_COMMAND_TIMEOUT_MS = 2_000;
 
@@ -15,12 +18,14 @@ redis.call("ZREMRANGEBYSCORE", KEYS[1], "-inf", ARGV[1])
 local existing = redis.call("ZSCORE", KEYS[1], ARGV[3])
 if existing then
   redis.call("ZADD", KEYS[1], ARGV[2], ARGV[3])
+  redis.call("PEXPIRE", KEYS[1], ARGV[5])
   return {1, redis.call("ZCARD", KEYS[1])}
 end
 local count = redis.call("ZCARD", KEYS[1])
 local limit = tonumber(ARGV[4])
 if limit < 0 or count < limit then
   redis.call("ZADD", KEYS[1], ARGV[2], ARGV[3])
+  redis.call("PEXPIRE", KEYS[1], ARGV[5])
   return {1, count + 1}
 end
 return {0, count}
@@ -156,6 +161,7 @@ export async function admitSessionParticipant(
       currentTime,
       normalizedParticipantId,
       limit === null ? -1 : limit,
+      PRESENCE_KEY_TTL_MS,
     )) as [number, number];
 
     return {

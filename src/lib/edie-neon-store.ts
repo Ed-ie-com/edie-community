@@ -31,6 +31,7 @@ import {
   validateQuestionTitle,
   validateSubmissionContent,
   validateTeacherSpaceName,
+  validateOrganizationSubscriptionInput,
   spacePurgeAt,
   normalizeSpaceEmail,
   validateSpaceRole,
@@ -96,15 +97,20 @@ function organizationMemberFromRow(row: Row): OrganizationMember {
   };
 }
 
+const SUBSCRIPTION_COLUMNS =
+  "organization_id, provider_customer_id, provider_subscription_id, provider_price_id, plan_key, status, current_period_end, cancel_at_period_end, provider_event_at, updated_at";
+
 function subscriptionFromRow(row: Row): OrganizationSubscription {
   return {
     organizationId: text(row, "organization_id"),
     providerCustomerId: nullableText(row, "provider_customer_id"),
     providerSubscriptionId: nullableText(row, "provider_subscription_id"),
+    providerPriceId: nullableText(row, "provider_price_id"),
     plan: text(row, "plan_key") as OrganizationSubscription["plan"],
     status: text(row, "status") as OrganizationSubscription["status"],
     currentPeriodEnd: nullableText(row, "current_period_end"),
     cancelAtPeriodEnd: bool(row, "cancel_at_period_end"),
+    providerEventAt: nullableText(row, "provider_event_at"),
     updatedAt: text(row, "updated_at"),
   };
 }
@@ -413,8 +419,50 @@ export const neonStore: EdieStore = {
   },
   async getOrganizationSubscription(organizationId) {
     const rows = await query(
-      "SELECT organization_id, provider_customer_id, provider_subscription_id, plan_key, status, current_period_end, cancel_at_period_end, updated_at FROM edie_subscriptions WHERE organization_id = $1 LIMIT 1",
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM edie_subscriptions WHERE organization_id = $1 LIMIT 1`,
       [organizationId],
+    );
+    return rows[0] ? subscriptionFromRow(rows[0]) : null;
+  },
+  async getOrganizationSubscriptionByProviderCustomer(providerCustomerId) {
+    const rows = await query(
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM edie_subscriptions WHERE provider_customer_id = $1 LIMIT 1`,
+      [providerCustomerId],
+    );
+    return rows[0] ? subscriptionFromRow(rows[0]) : null;
+  },
+  async upsertOrganizationSubscription(input) {
+    const value = validateOrganizationSubscriptionInput(input);
+    // Rows assigned by hand have no provider_event_at and are always replaced.
+    const rows = await query(
+      `INSERT INTO edie_subscriptions (
+         organization_id, provider_customer_id, provider_subscription_id, provider_price_id,
+         plan_key, status, current_period_end, cancel_at_period_end, provider_event_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+       ON CONFLICT (organization_id) DO UPDATE SET
+         provider_customer_id = excluded.provider_customer_id,
+         provider_subscription_id = excluded.provider_subscription_id,
+         provider_price_id = excluded.provider_price_id,
+         plan_key = excluded.plan_key,
+         status = excluded.status,
+         current_period_end = excluded.current_period_end,
+         cancel_at_period_end = excluded.cancel_at_period_end,
+         provider_event_at = excluded.provider_event_at,
+         updated_at = now()
+       WHERE edie_subscriptions.provider_event_at IS NULL
+          OR excluded.provider_event_at >= edie_subscriptions.provider_event_at
+       RETURNING ${SUBSCRIPTION_COLUMNS}`,
+      [
+        value.organizationId,
+        value.providerCustomerId,
+        value.providerSubscriptionId,
+        value.providerPriceId,
+        value.plan,
+        value.status,
+        value.currentPeriodEnd,
+        value.cancelAtPeriodEnd,
+        value.providerEventAt,
+      ],
     );
     return rows[0] ? subscriptionFromRow(rows[0]) : null;
   },

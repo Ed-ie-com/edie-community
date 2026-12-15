@@ -4,7 +4,7 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
-# Ed.ie (repo: teaching-comments)
+# Ed.ie
 
 A live classroom engagement app. Teachers run sessions inside hosted spaces. Students join anonymously and answer with text (Markdown + LaTeX), drawings, GIFs or images. Sessions also have polls, group questions, timers and results charts. Deployed on Vercel (`syd1`), styled with Tailwind CSS v4.
 
@@ -53,10 +53,12 @@ Pages destructure these as `const { sessionCode: spaceCode, roomCode } = await p
   - Both live in `src/lib/teacher-session-auth.ts`.
 - Teacher/admin layouts set `export const dynamic = "force-dynamic"` because they read cookies.
 
-## Entitlements (Community vs Cloud)
+## Editions and entitlements
 
-- `EDIE_DEPLOYMENT_MODE=community|cloud` (`src/lib/entitlements.ts`). Production must set it explicitly.
-- Community has no app-level quotas. Cloud enforces per-plan (`free`/`pro`) limits on owned spaces, teacher seats and concurrent participants, configured by `EDIE_CLOUD_*_LIMIT` env vars.
+- Code that differs between editions goes through the `Edition` interface (`src/lib/edition-model.ts`). Core code imports the active edition from `@/edition` (`src/edition.ts`) and never imports an edition's internals; ESLint enforces this. Community's implementation is `src/lib/community-edition.ts`.
+- To add an edition difference, add a member to `Edition` and implement it in every edition.
+- `src/lib/entitlements.ts` dispatches quota checks to the edition. Community has no app-level quotas; `EDIE_DEPLOYMENT_MODE` may be unset or `community`.
+- Help articles in `content/help/` show everywhere; an edition can add more folders (`extraHelpDirectories`).
 - Store methods that grow usage take a limit argument (e.g. `createTeacherSpaceForOwner(..., ownedSpacesLimit)`). Exceeding it throws `EntitlementLimitError`.
 - Concurrent participant admission (`participant-admission.ts`) uses a Redis Lua script.
 - Design notes are in `docs/` (gitignored, local only).
@@ -81,7 +83,6 @@ Pages destructure these as `const { sessionCode: spaceCode, roomCode } = await p
 `REDIS_URL` (ioredis, listed in `serverExternalPackages`) powers live submission-view updates over SSE (`submission-view/events` route) and participant presence/admission. Redis carries only invalidations and presence; Postgres is the source of truth.
 
 - Community: Redis is optional. Without it, dashboards poll every three seconds, so features must still work without Redis.
-- Cloud: `REDIS_URL` is required for atomic participant admission. If Redis fails at runtime, admission fails open so a class isn't interrupted.
 
 ## Testing patterns
 
@@ -93,7 +94,7 @@ Pages destructure these as `const { sessionCode: spaceCode, roomCode } = await p
 
 `.env.example` is the authoritative list. Key rules:
 
-- Production requires `BETTER_AUTH_SECRET` (≥32 chars), `BETTER_AUTH_URL`, `DATABASE_URL`, `EDIE_DEPLOYMENT_MODE` and at least one complete OAuth pair. `CRON_SECRET` (≥16 chars) is needed for the purge cron.
+- Production requires `BETTER_AUTH_SECRET` (≥32 chars), `BETTER_AUTH_URL`, `DATABASE_URL` and at least one complete OAuth pair (Cloud builds also need `EDIE_DEPLOYMENT_MODE`). `CRON_SECRET` (≥16 chars) is needed for the purge cron.
 - `DATABASE_URL` and every secret are server-only. Never give them a `NEXT_PUBLIC_` prefix. `NEXT_PUBLIC_GIPHY_API_KEY` is browser-exposed by design.
 - Image uploads fail closed unless all of `IMAGE_UPLOADS_ENABLED=true`, `IMAGE_WORKER_URL`, `IMAGE_WORKER_SERVICE_TOKEN` and `IMAGE_TICKET_SECRET` are set (secrets ≥32 chars).
 

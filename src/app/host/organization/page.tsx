@@ -4,6 +4,7 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { PendingSubmitButton } from "@/components/PendingSubmitButton";
 import { getCurrentTeacher } from "@/lib/auth-server";
 import { findUserProfilesById } from "@/lib/auth-users";
+import { edition } from "@/edition";
 import { entitlementsForOrganization } from "@/lib/entitlements";
 import {
   getOrganizationMemberRole,
@@ -36,7 +37,7 @@ function usageLabel(used: number, limit: number | null, singular: string) {
 export default async function OrganizationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ member?: string }>;
+  searchParams: Promise<{ member?: string; billing?: string }>;
 }) {
   const teacher = await getCurrentTeacher();
   if (!teacher) redirect(loginRedirectPath("/host/organization"));
@@ -53,6 +54,8 @@ export default async function OrganizationPage({
     entitlementsForOrganization(organization.id),
     searchParams,
   ]);
+  const billing = edition.organizationBilling;
+  const billingProps = { organizationId: organization.id, plan: entitlements.plan, status: query.billing };
   const [spaceMemberships, spaceInvitations, profileResult] = await Promise.all([
     Promise.all(spaces.map((space) => listSpaceMembers(space.code))),
     Promise.all(spaces.map((space) => listSpaceInvitations(space.code))),
@@ -119,6 +122,8 @@ export default async function OrganizationPage({
           </p>
         ) : null}
 
+        {billing ? <billing.Notice {...billingProps} /> : null}
+
         <section className="mt-4 grid gap-4 sm:grid-cols-3">
           <article className="rounded-md border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm font-semibold text-slate-600">Hosted spaces</p>
@@ -151,6 +156,8 @@ export default async function OrganizationPage({
             </p>
           </article>
         </section>
+
+        {billing ? <billing.Section {...billingProps} /> : null}
 
         <section className="mt-4 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-end justify-between gap-3">

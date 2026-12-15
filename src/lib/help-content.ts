@@ -1,8 +1,9 @@
 import "server-only";
 
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import matter from "gray-matter";
+import { edition } from "../edition";
 
 export type HelpAudience = "everyone" | "host" | "participant";
 
@@ -28,7 +29,10 @@ export type HelpArticleIndexItem = Omit<HelpArticle, "content"> & {
   searchText: string;
 };
 
-const helpDirectory = join(process.cwd(), "content", "help");
+/** Core articles, plus any folders the edition adds (e.g. hosted-service billing). */
+export function helpDirectories() {
+  return ["content/help", ...edition.extraHelpDirectories()];
+}
 
 function plainText(markdown: string) {
   return markdown
@@ -100,16 +104,18 @@ export function parseHelpArticle(slug: string, source: string): HelpArticle {
   };
 }
 
-export function getAllHelpArticles() {
-  return readdirSync(helpDirectory)
-    .filter((fileName) => fileName.endsWith(".md"))
-    .map((fileName) => {
-      const slug = fileName.slice(0, -3);
-      return parseHelpArticle(
-        slug,
-        readFileSync(join(helpDirectory, fileName), "utf8"),
-      );
-    })
+export function getAllHelpArticles(directories = helpDirectories()) {
+  return directories
+    .map((directory) => join(process.cwd(), directory))
+    .filter((directory) => existsSync(directory))
+    .flatMap((directory) =>
+      readdirSync(directory)
+        .filter((fileName) => fileName.endsWith(".md"))
+        .map((fileName) => parseHelpArticle(
+          fileName.slice(0, -3),
+          readFileSync(join(directory, fileName), "utf8"),
+        )),
+    )
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
 }
 

@@ -49,12 +49,24 @@ import {
   type Organization,
   type OrganizationMember,
   type OrganizationSubscription,
+  validateOrganizationSubscriptionInput,
   type SpaceMember,
   type SpaceInvitation,
   type SpaceInvitationRecord,
   type SpaceWithRole,
 } from "./edie-store-model";
 import { assertCapacity } from "./entitlement-model";
+
+// Rows written before billing sync have no price or event fields.
+function normalizeStoredSubscription(
+  subscription: OrganizationSubscription,
+): OrganizationSubscription {
+  return {
+    ...subscription,
+    providerPriceId: subscription.providerPriceId ?? null,
+    providerEventAt: subscription.providerEventAt ?? null,
+  };
+}
 
 type StoreData = {
   groupQuestions: StoredGroupQuestion[];
@@ -647,9 +659,52 @@ export const localStore: EdieStore = {
 
   async getOrganizationSubscription(organizationId) {
     const data = await readStore();
-    return data.subscriptions.find(
-      (subscription) => subscription.organizationId === organizationId,
-    ) ?? null;
+    const subscription = data.subscriptions.find(
+      (item) => item.organizationId === organizationId,
+    );
+    return subscription ? normalizeStoredSubscription(subscription) : null;
+  },
+
+  async getOrganizationSubscriptionByProviderCustomer(providerCustomerId) {
+    const data = await readStore();
+    const subscription = data.subscriptions.find(
+      (item) => item.providerCustomerId === providerCustomerId,
+    );
+    return subscription ? normalizeStoredSubscription(subscription) : null;
+  },
+
+  async upsertOrganizationSubscription(input) {
+    const value = validateOrganizationSubscriptionInput(input);
+    return serializeStoreMutation(async () => {
+      const data = await readStore();
+      const index = data.subscriptions.findIndex(
+        (item) => item.organizationId === value.organizationId,
+      );
+      const current = index >= 0 ? normalizeStoredSubscription(data.subscriptions[index]) : null;
+      if (
+        current?.providerEventAt &&
+        Date.parse(value.providerEventAt) < Date.parse(current.providerEventAt)
+      ) {
+        return null;
+      }
+      const uniqueClash = data.subscriptions.some((item, itemIndex) =>
+        itemIndex !== index && (
+          (value.providerCustomerId !== null && item.providerCustomerId === value.providerCustomerId) ||
+          (value.providerSubscriptionId !== null && item.providerSubscriptionId === value.providerSubscriptionId)
+        ),
+      );
+      if (uniqueClash) {
+        throw new Error("Provider customer or subscription already belongs to another organization.");
+      }
+      const next: OrganizationSubscription = {
+        ...value,
+        updatedAt: new Date().toISOString(),
+      };
+      if (index >= 0) data.subscriptions[index] = next;
+      else data.subscriptions.push(next);
+      await writeStore(data);
+      return next;
+    });
   },
 
   async createTeacherSpaceForOwner(code, name, owner, ownedSpacesLimit = null) {

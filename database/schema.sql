@@ -30,6 +30,8 @@ create table if not exists edie_subscriptions (
   status text not null check (status in ('trialing', 'active', 'past_due', 'canceled')),
   current_period_end timestamptz,
   cancel_at_period_end boolean not null default false,
+  provider_price_id text,
+  provider_event_at timestamptz,
   updated_at timestamptz not null default now()
 );
 create unique index if not exists edie_subscriptions_provider_customer_idx

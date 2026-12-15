@@ -415,3 +415,70 @@ it("uses explicit backend requests before safe implicit precedence", () => {
   expect(selectedStorageBackend({ DATABASE_URL: "postgresql://x" })).toBe("neon");
   expect(selectedStorageBackend({})).toBe("local");
 });
+
+describe("Neon subscription sync", () => {
+  const input = {
+    organizationId: "org-1",
+    providerCustomerId: "cus_123",
+    providerSubscriptionId: "sub_123",
+    providerPriceId: "price_monthly",
+    plan: "pro" as const,
+    status: "active" as const,
+    currentPeriodEnd: "2027-01-12T00:00:00Z",
+    cancelAtPeriodEnd: false,
+    providerEventAt: "2026-12-12T00:00:00Z",
+  };
+  const subscriptionRow = {
+    organization_id: "org-1",
+    provider_customer_id: "cus_123",
+    provider_subscription_id: "sub_123",
+    provider_price_id: "price_monthly",
+    plan_key: "pro",
+    status: "active",
+    current_period_end: new Date("2027-01-12T00:00:00.000Z"),
+    cancel_at_period_end: false,
+    provider_event_at: new Date("2026-12-12T00:00:00.000Z"),
+    updated_at: new Date("2026-12-12T00:00:01.000Z"),
+  };
+
+  it("upserts a validated snapshot guarded against older events", async () => {
+    queryMock.mockImplementation(async (statement: string) =>
+      statement.startsWith("INSERT INTO edie_subscriptions") ? [subscriptionRow] : []);
+
+    await expect(neonStore.upsertOrganizationSubscription(input)).resolves.toMatchObject({
+      organizationId: "org-1",
+      providerPriceId: "price_monthly",
+      status: "active",
+      currentPeriodEnd: "2027-01-12T00:00:00.000Z",
+      providerEventAt: "2026-12-12T00:00:00.000Z",
+    });
+    const [statement, values] = queryMock.mock.calls[0];
+    expect(statement).toContain("ON CONFLICT (organization_id) DO UPDATE");
+    expect(statement).toContain("excluded.provider_event_at >= edie_subscriptions.provider_event_at");
+    expect(values).toEqual([
+      "org-1", "cus_123", "sub_123", "price_monthly", "pro", "active",
+      "2027-01-12T00:00:00.000Z", false, "2026-12-12T00:00:00.000Z",
+    ]);
+  });
+
+  it("returns null when a newer event is already stored", async () => {
+    queryMock.mockResolvedValue([]);
+    await expect(neonStore.upsertOrganizationSubscription(input)).resolves.toBeNull();
+  });
+
+  it("rejects invalid snapshots before querying", async () => {
+    await expect(neonStore.upsertOrganizationSubscription({ ...input, status: "unpaid" as never }))
+      .rejects.toThrow("Unknown subscription status.");
+    await expect(neonStore.upsertOrganizationSubscription({ ...input, providerEventAt: "soon" }))
+      .rejects.toThrow("Provider event time");
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("finds a subscription by provider customer", async () => {
+    queryMock.mockImplementation(async (statement: string) =>
+      statement.startsWith("SELECT") && statement.includes("edie_subscriptions") ? [subscriptionRow] : []);
+    await expect(neonStore.getOrganizationSubscriptionByProviderCustomer("cus_123"))
+      .resolves.toMatchObject({ organizationId: "org-1" });
+    expect(queryMock.mock.calls[0][0]).toContain("WHERE provider_customer_id = $1");
+  });
+});

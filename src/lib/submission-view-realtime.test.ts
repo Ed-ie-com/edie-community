@@ -123,7 +123,9 @@ describe("submission view realtime", () => {
       50_000,
       "participant_123",
       30,
+      100_000,
     );
+    expect(evalMock.mock.calls[0][0]).toContain('redis.call("PEXPIRE", KEYS[1], ARGV[5])');
   });
 
   it("reports full capacity and supports unlimited admission", async () => {
@@ -136,7 +138,7 @@ describe("submission view realtime", () => {
     await expect(
       admitSessionParticipant("session-1", "participant_456", null, 50_000),
     ).resolves.toEqual({ status: "admitted", connectedParticipants: 31 });
-    expect(evalMock.mock.calls[1].at(-1)).toBe(-1);
+    expect(evalMock.mock.calls[1].at(-2)).toBe(-1);
   });
 
   it("rejects malformed participant IDs", async () => {

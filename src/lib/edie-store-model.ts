@@ -101,16 +101,71 @@ export type OrganizationMember = {
 
 export type SubscriptionPlan = "free" | "pro";
 
+export const SUBSCRIPTION_STATUSES = ["trialing", "active", "past_due", "canceled"] as const;
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+
 export type OrganizationSubscription = {
   organizationId: string;
   providerCustomerId: string | null;
   providerSubscriptionId: string | null;
+  providerPriceId: string | null;
   plan: SubscriptionPlan;
-  status: "trialing" | "active" | "past_due" | "canceled";
+  status: SubscriptionStatus;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  providerEventAt: string | null;
   updatedAt: string;
 };
+
+export type OrganizationSubscriptionInput = Omit<
+  OrganizationSubscription,
+  "updatedAt" | "providerEventAt"
+> & {
+  providerEventAt: string;
+};
+
+const PROVIDER_ID_MAX_LENGTH = 255;
+
+function validateProviderId(value: string | null, label: string) {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > PROVIDER_ID_MAX_LENGTH || /\s/.test(trimmed)) {
+    throw new Error(`${label} is invalid.`);
+  }
+  return trimmed;
+}
+
+function validateTimestamp(value: string, label: string) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) throw new Error(`${label} must be a valid timestamp.`);
+  return new Date(time).toISOString();
+}
+
+export function validateOrganizationSubscriptionInput(
+  input: OrganizationSubscriptionInput,
+): OrganizationSubscriptionInput {
+  const organizationId = input.organizationId.trim();
+  if (!organizationId) throw new Error("Organization is required.");
+  if (input.plan !== "free" && input.plan !== "pro") {
+    throw new Error("Unknown subscription plan.");
+  }
+  if (!(SUBSCRIPTION_STATUSES as readonly string[]).includes(input.status)) {
+    throw new Error("Unknown subscription status.");
+  }
+  return {
+    organizationId,
+    providerCustomerId: validateProviderId(input.providerCustomerId, "Provider customer"),
+    providerSubscriptionId: validateProviderId(input.providerSubscriptionId, "Provider subscription"),
+    providerPriceId: validateProviderId(input.providerPriceId, "Provider price"),
+    plan: input.plan,
+    status: input.status,
+    currentPeriodEnd: input.currentPeriodEnd === null
+      ? null
+      : validateTimestamp(input.currentPeriodEnd, "Current period end"),
+    cancelAtPeriodEnd: input.cancelAtPeriodEnd === true,
+    providerEventAt: validateTimestamp(input.providerEventAt, "Provider event time"),
+  };
+}
 
 export type CapacityLimit = number | null;
 
@@ -449,6 +504,16 @@ export type EdieStore = {
   ): Promise<boolean>;
   getOrganizationSubscription(
     organizationId: string,
+  ): Promise<OrganizationSubscription | null>;
+  getOrganizationSubscriptionByProviderCustomer(
+    providerCustomerId: string,
+  ): Promise<OrganizationSubscription | null>;
+  /**
+   * Inserts or replaces an organisation's subscription snapshot. Returns null,
+   * without writing, when the stored row came from a newer provider event.
+   */
+  upsertOrganizationSubscription(
+    input: OrganizationSubscriptionInput,
   ): Promise<OrganizationSubscription | null>;
   getTeacherSpace(code: string): Promise<TeacherSpace | null>;
   listTeacherSpaces(): Promise<TeacherSpaceSummary[]>;
